@@ -104,7 +104,11 @@ impl TernaryTensor {
         let mut flat = 0usize;
         let mut stride = 1usize;
         for i in (0..self.shape.len()).rev() {
-            assert!(index[i] < self.shape[i], "Index out of bounds on axis {}", i);
+            assert!(
+                index[i] < self.shape[i],
+                "Index out of bounds on axis {}",
+                i
+            );
             flat += index[i] * stride;
             stride *= self.shape[i];
         }
@@ -129,11 +133,20 @@ impl TernaryTensor {
     }
 
     /// Element-wise binary operation on two tensors of the same shape.
-    pub fn elementwise<F: Fn(Trit, Trit) -> Trit>(&self, other: &TernaryTensor, f: F) -> TernaryTensor {
+    pub fn elementwise<F: Fn(Trit, Trit) -> Trit>(
+        &self,
+        other: &TernaryTensor,
+        f: F,
+    ) -> TernaryTensor {
         assert_eq!(self.shape, other.shape, "Shape mismatch in elementwise op");
         TernaryTensor {
             shape: self.shape.clone(),
-            data: self.data.iter().zip(other.data.iter()).map(|(&a, &b)| f(a, b)).collect(),
+            data: self
+                .data
+                .iter()
+                .zip(other.data.iter())
+                .map(|(&a, &b)| f(a, b))
+                .collect(),
         }
     }
 
@@ -171,7 +184,9 @@ impl TernaryTensor {
             assert!(
                 padded[i] == 1 || padded[i] == target_shape[i],
                 "Cannot broadcast dimension {} from {} to {}",
-                i, padded[i], target_shape[i]
+                i,
+                padded[i],
+                target_shape[i]
             );
         }
 
@@ -302,7 +317,10 @@ pub fn contract(tensor: &TernaryTensor, axes: &[usize]) -> TernaryTensor {
 
     TernaryTensor {
         shape: new_shape,
-        data: result.iter().map(|&v| Trit::from_i8(v.clamp(-1, 1) as i8).unwrap_or(Trit::Zero)).collect(),
+        data: result
+            .iter()
+            .map(|&v| Trit::from_i8(v.clamp(-1, 1) as i8).unwrap_or(Trit::Zero))
+            .collect(),
     }
 }
 
@@ -364,7 +382,9 @@ impl SparseTernaryTensor {
 
     pub fn density(&self) -> f64 {
         let total: usize = self.shape.iter().product();
-        if total == 0 { return 0.0; }
+        if total == 0 {
+            return 0.0;
+        }
         self.entries.len() as f64 / total as f64
     }
 
@@ -446,7 +466,11 @@ pub fn cp_decompose(tensor: &TernaryTensor, rank: usize) -> CPDecomposition {
         factors.push(mode_factors);
     }
 
-    CPDecomposition { rank, weights, factors }
+    CPDecomposition {
+        rank,
+        weights,
+        factors,
+    }
 }
 
 #[cfg(test)]
@@ -544,10 +568,8 @@ mod tests {
 
     #[test]
     fn test_contract() {
-        let t = TernaryTensor::from_vec(
-            vec![2, 2],
-            vec![Trit::Pos, Trit::Neg, Trit::Pos, Trit::Neg],
-        );
+        let t =
+            TernaryTensor::from_vec(vec![2, 2], vec![Trit::Pos, Trit::Neg, Trit::Pos, Trit::Neg]);
         let c = contract(&t, &[0]);
         // Sum along axis 0: [Pos+Pos, Neg+Neg] = [Pos, Neg] (clamped)
         assert_eq!(c.shape, vec![2]);
@@ -557,7 +579,10 @@ mod tests {
 
     #[test]
     fn test_sparse_from_dense() {
-        let dense = TernaryTensor::from_vec(vec![2, 2], vec![Trit::Pos, Trit::Zero, Trit::Zero, Trit::Neg]);
+        let dense = TernaryTensor::from_vec(
+            vec![2, 2],
+            vec![Trit::Pos, Trit::Zero, Trit::Zero, Trit::Neg],
+        );
         let sparse = SparseTernaryTensor::from_dense(&dense);
         assert_eq!(sparse.nnz(), 2);
         assert_eq!(sparse.get(&[0, 0]), Trit::Pos);
@@ -623,7 +648,10 @@ mod tests {
 
     #[test]
     fn test_cp_decompose() {
-        let t = TernaryTensor::from_vec(vec![2, 2], vec![Trit::Pos, Trit::Zero, Trit::Zero, Trit::Pos]);
+        let t = TernaryTensor::from_vec(
+            vec![2, 2],
+            vec![Trit::Pos, Trit::Zero, Trit::Zero, Trit::Pos],
+        );
         let cp = cp_decompose(&t, 2);
         assert_eq!(cp.rank, 2);
         assert_eq!(cp.weights.len(), 2);
