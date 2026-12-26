@@ -1,6 +1,8 @@
 # ternary-tensor: Tensor operations for {-1, 0, +1} multi-dimensional arrays
 
-An N-dimensional tensor library for ternary values, with dense and sparse storage, matrix operations, broadcasting, contraction, and CP-style decomposition.
+An N-dimensional tensor library for ternary values, with dense and sparse storage, matrix operations, broadcasting, contraction, and an exact (not rank-reducing) CP decomposition.
+
+**Addition here clamps.** `1 + 1` is `1` and `-1 + -1` is `-1`, so it is not associative. It is not the modulo-3 addition of `ternary-types`, where `1 + 1` is `-1`.
 
 ## Why This Exists
 
@@ -18,7 +20,7 @@ Ternary neural networks (like XNOR-Net and its successors) represent weights and
 
 **Broadcasting** — Stretching a tensor with dimensions of size 1 to match a larger shape, following NumPy conventions (right-aligned).
 
-**CP decomposition** — CANDECOMP/PARAFAC: expressing a tensor as a sum of rank-1 outer products. Each component has a weight and factor vectors for each mode.
+**CP decomposition** — CANDECOMP/PARAFAC: expressing a tensor as a sum of rank-1 outer products. Each component has a weight and factor vectors for each mode. `cp_decompose` writes one component per non-zero element, which is exact but not compressed, and returns `None` if that is more than the rank you allow.
 
 **Matrix chain multiplication** — Multiplying a sequence of 2D tensors left-to-right, useful for neural network layer composition.
 
@@ -27,7 +29,7 @@ Ternary neural networks (like XNOR-Net and its successors) represent weights and
 ```toml
 # Cargo.toml
 [dependencies]
-ternary-tensor = "0.1"
+ternary-tensor = "0.2"
 ```
 
 ```rust
@@ -61,7 +63,7 @@ assert_eq!(c.get(&[0, 0]), Trit::Pos); // 1*1 + (-1)*(-1) = 2, clamped to 1
 | `matmul(a, b)` | Matrix multiplication for 2D tensors |
 | `chain_multiply(mats)` | Left-to-right matrix chain multiplication |
 | `contract(tensor, axes)` | Sum along specified axes (dimensionality reduction) |
-| `cp_decompose(tensor, rank)` | CP-style decomposition into rank-1 components |
+| `cp_decompose(tensor, max_rank)` | Exact decomposition, one rank-1 term per non-zero, or `None` |
 | `CPDecomposition` | Result of CP decomposition: weights + factor vectors |
 
 ## How It Works
@@ -76,10 +78,12 @@ Sparse tensors use a `HashMap<Vec<usize>, Trit>`, which is not the most cache-fr
 
 ## Known Limitations
 
+- **Panics**: shape mismatches, bad indices or axes, and shapes too large for `usize` panic.
+
 - **Clamping loss**: Matrix multiply and contraction clamp intermediate sums to {-1, 0, +1}. Information about magnitude (e.g., "3 Pos values summed") is discarded. This is correct for sign-only ternary networks but wrong for applications needing full integer sums.
-- **Sparse performance**: The HashMap-based sparse storage has O(log n) access per element. For very sparse very large tensors, a CSR/CSC format would be faster.
+- **Sparse performance**: The HashMap-based sparse storage hashes the whole index on every access. For very sparse very large tensors, a CSR/CSC format would be faster.
 - **No GPU support**: All operations are single-threaded CPU. For production ternary neural networks, you'd want GPU kernels.
-- **CP decomposition is simplified**: The `cp_decompose` function uses a sign-based heuristic, not an alternating least squares (ALS) optimizer. It gives a structural decomposition, not an optimized low-rank approximation.
+- **CP decomposition does not reduce rank**: `cp_decompose` is exact, one term per non-zero element. It does not search for a shorter sum or approximate the tensor.
 
 ## Use Cases
 
@@ -98,10 +102,6 @@ Part of the SuperInstance ternary computing ecosystem. Related crates:
 
 This crate is the foundational data structure for multi-dimensional ternary computation.
 
-## License
-
-MIT
-
 ## See Also
 - **ternary-matrix** — related
 - **ternary-ring** — related
@@ -110,3 +110,20 @@ MIT
 - **ternary-database** — related
 - **ternary-projection** — related
 
+## Install
+
+```toml
+[dependencies]
+ternary-tensor = "0.2"
+```
+
+The current release number is listed on crates.io (see crates.io).
+
+## Version history
+
+- **0.2.0** (see crates.io): `cp_decompose` now returns an exact decomposition or `None`; before, every component was the same and did not rebuild the tensor.
+- **0.1.0** (see crates.io): first release.
+
+## License
+
+MIT

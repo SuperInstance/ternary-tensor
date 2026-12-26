@@ -4,9 +4,23 @@
 //!
 //! Provides N-dimensional tensors over {-1, 0, +1}, with contraction,
 //! broadcasting, element-wise operations, matrix chain multiplication,
-//! CP-style decomposition, and sparse storage.
+//! exact (not rank-reducing) CP decomposition, and sparse storage.
+//!
+//! Trit addition saturates (`1 + 1 = 1`); it is not modulo-3 addition.
 
 use std::collections::HashMap;
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
+/// Number of elements in a shape; panics if it does not fit in `usize`.
+fn volume(shape: &[usize]) -> usize {
+    shape
+        .iter()
+        .try_fold(1usize, |n, &d| n.checked_mul(d))
+        .expect("Shape is too large")
+}
 
 /// A ternary value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38,6 +52,9 @@ impl Trit {
         }
     }
 
+    /// Saturating addition: `1 + 1` is `1`, not the `-1` of modulo-3 addition
+    /// that `ternary-types` uses. It is not associative.
+    #[allow(clippy::should_implement_trait)]
     pub fn add(self, other: Trit) -> Trit {
         let sum = self.to_i8() + other.to_i8();
         Trit::from_i8(sum.clamp(-1, 1)).unwrap_or(Trit::Zero)
@@ -59,7 +76,7 @@ pub struct TernaryTensor {
 impl TernaryTensor {
     /// Create a new tensor with the given shape, filled with Trit::Zero.
     pub fn zeros(shape: Vec<usize>) -> Self {
-        let total: usize = shape.iter().product();
+        let total = volume(&shape);
         Self {
             shape,
             data: vec![Trit::Zero; total],
@@ -68,7 +85,7 @@ impl TernaryTensor {
 
     /// Create a tensor filled with a single value.
     pub fn filled(shape: Vec<usize>, value: Trit) -> Self {
-        let total: usize = shape.iter().product();
+        let total = volume(&shape);
         Self {
             shape,
             data: vec![value; total],
@@ -77,7 +94,7 @@ impl TernaryTensor {
 
     /// Create a tensor from raw data. Panics if data length doesn't match shape.
     pub fn from_vec(shape: Vec<usize>, data: Vec<Trit>) -> Self {
-        let expected: usize = shape.iter().product();
+        let expected = volume(&shape);
         assert_eq!(data.len(), expected, "Data length doesn't match shape");
         Self { shape, data }
     }
@@ -104,7 +121,11 @@ impl TernaryTensor {
         let mut flat = 0usize;
         let mut stride = 1usize;
         for i in (0..self.shape.len()).rev() {
-            assert!(index[i] < self.shape[i], "Index out of bounds on axis {}", i);
+            assert!(
+                index[i] < self.shape[i],
+                "Index out of bounds on axis {}",
+                i
+            );
             flat += index[i] * stride;
             stride *= self.shape[i];
         }
@@ -129,11 +150,20 @@ impl TernaryTensor {
     }
 
     /// Element-wise binary operation on two tensors of the same shape.
-    pub fn elementwise<F: Fn(Trit, Trit) -> Trit>(&self, other: &TernaryTensor, f: F) -> TernaryTensor {
+    pub fn elementwise<F: Fn(Trit, Trit) -> Trit>(
+        &self,
+        other: &TernaryTensor,
+        f: F,
+    ) -> TernaryTensor {
         assert_eq!(self.shape, other.shape, "Shape mismatch in elementwise op");
         TernaryTensor {
             shape: self.shape.clone(),
-            data: self.data.iter().zip(other.data.iter()).map(|(&a, &b)| f(a, b)).collect(),
+            data: self
+                .data
+                .iter()
+                .zip(other.data.iter())
+                .map(|(&a, &b)| f(a, b))
+                .collect(),
         }
     }
 
@@ -171,16 +201,18 @@ impl TernaryTensor {
             assert!(
                 padded[i] == 1 || padded[i] == target_shape[i],
                 "Cannot broadcast dimension {} from {} to {}",
-                i, padded[i], target_shape[i]
+                i,
+                padded[i],
+                target_shape[i]
             );
         }
 
-        let total: usize = target_shape.iter().product();
+        let total = volume(target_shape);
         let mut result = vec![Trit::Zero; total];
 
         // For each output index, compute the source index
         let mut out_index = vec![0usize; target_rank];
-        for flat in 0..total {
+        for (flat, slot) in result.iter_mut().enumerate() {
             // Compute multi-index
             let mut remaining = flat;
             for d in (0..target_rank).rev() {
@@ -200,7 +232,7 @@ impl TernaryTensor {
                 src_flat += src_idx * stride;
                 stride *= self.shape[d];
             }
-            result[flat] = self.data[src_flat];
+            *slot = self.data[src_flat];
         }
 
         TernaryTensor {
@@ -261,6 +293,7 @@ pub fn chain_multiply(matrices: &[TernaryTensor]) -> TernaryTensor {
 /// `axes` specifies which dimensions to reduce. Each reduced dimension
 /// is summed and the dimension is removed from the output.
 pub fn contract(tensor: &TernaryTensor, axes: &[usize]) -> TernaryTensor {
+    assert!(axes.iter().all(|&a| a < tensor.rank()), "Axis out of range");
     if axes.is_empty() {
         return tensor.clone();
     }
@@ -276,7 +309,7 @@ pub fn contract(tensor: &TernaryTensor, axes: &[usize]) -> TernaryTensor {
         new_shape.push(1);
     }
 
-    let total: usize = new_shape.iter().product();
+    let total = volume(&new_shape);
     let mut result = vec![0i32; total];
 
     // Iterate over all elements
@@ -302,7 +335,10 @@ pub fn contract(tensor: &TernaryTensor, axes: &[usize]) -> TernaryTensor {
 
     TernaryTensor {
         shape: new_shape,
-        data: result.iter().map(|&v| Trit::from_i8(v.clamp(-1, 1) as i8).unwrap_or(Trit::Zero)).collect(),
+        data: result
+            .iter()
+            .map(|&v| Trit::from_i8(v.clamp(-1, 1) as i8).unwrap_or(Trit::Zero))
+            .collect(),
     }
 }
 
@@ -338,7 +374,6 @@ impl SparseTernaryTensor {
     }
 
     pub fn to_dense(&self) -> TernaryTensor {
-        let total: usize = self.shape.iter().product();
         let mut tensor = TernaryTensor::zeros(self.shape.clone());
         for (index, &val) in &self.entries {
             tensor.set(index, val);
@@ -350,7 +385,12 @@ impl SparseTernaryTensor {
         self.entries.get(index).copied().unwrap_or(Trit::Zero)
     }
 
+    /// Set one element. Panics if `index` is not inside `shape`.
     pub fn set(&mut self, index: TensorIndex, value: Trit) {
+        assert!(
+            index.len() == self.shape.len() && index.iter().zip(&self.shape).all(|(i, d)| i < d),
+            "Index out of bounds"
+        );
         if value == Trit::Zero {
             self.entries.remove(&index);
         } else {
@@ -363,8 +403,10 @@ impl SparseTernaryTensor {
     }
 
     pub fn density(&self) -> f64 {
-        let total: usize = self.shape.iter().product();
-        if total == 0 { return 0.0; }
+        let total = volume(&self.shape);
+        if total == 0 {
+            return 0.0;
+        }
         self.entries.len() as f64 / total as f64
     }
 
@@ -397,61 +439,121 @@ pub struct CPDecomposition {
     pub factors: Vec<Vec<Vec<Trit>>>,
 }
 
-/// Simplified CP decomposition for ternary tensors.
+/// Largest number of trits [`cp_decompose`] will allocate for its factors.
+const MAX_FACTOR_TRITS: usize = 1 << 26;
+
+/// Exact CP decomposition with one rank-1 term per non-zero element.
 ///
-/// This is a sign-based decomposition: for each rank-1 component, the factor
-/// vectors are derived from the sign pattern of the tensor along each mode.
-/// A very simplified approach for demonstration.
-pub fn cp_decompose(tensor: &TernaryTensor, rank: usize) -> CPDecomposition {
-    let num_modes = tensor.shape.len();
-    let mut weights = vec![Trit::Zero; rank];
-    let mut factors = Vec::new();
-
-    for r in 0..rank {
-        let mut mode_factors = Vec::new();
-        for m in 0..num_modes {
-            let dim = tensor.shape[m];
-            // Sum along all modes except m to get a factor vector
-            let mut factor = vec![Trit::Zero; dim];
-            for i in 0..dim {
-                let mut sum: i32 = 0;
-                // Sum all elements where index[m] == i
-                let mut index = vec![0usize; num_modes];
-                for flat in 0..tensor.data.len() {
-                    let mut remaining = flat;
-                    for d in (0..num_modes).rev() {
-                        index[d] = remaining % tensor.shape[d];
-                        remaining /= tensor.shape[d];
-                    }
-                    if index[m] == i {
-                        sum += tensor.data[flat].to_i8() as i32;
-                    }
-                }
-                factor[i] = Trit::from_i8(sum.clamp(-1, 1) as i8).unwrap_or(Trit::Zero);
-            }
-            mode_factors.push(factor);
-        }
-
-        // Weight: dominant sign of all non-zero elements
-        let pos_count = tensor.data.iter().filter(|&&t| t == Trit::Pos).count();
-        let neg_count = tensor.data.iter().filter(|&&t| t == Trit::Neg).count();
-        weights[r] = if pos_count > neg_count {
-            Trit::Pos
-        } else if neg_count > pos_count {
-            Trit::Neg
-        } else {
-            Trit::Zero
-        };
-
-        factors.push(mode_factors);
+/// Each term's weight is the element and its factors are one-hot vectors, so
+/// the sum of the outer products (over the integers) is the input tensor. This
+/// does not search for a lower rank.
+///
+/// Returns `None` when the tensor has more than `max_rank` non-zero elements,
+/// or when the factors would exceed 2^26 trits.
+pub fn cp_decompose(tensor: &TernaryTensor, max_rank: usize) -> Option<CPDecomposition> {
+    let rank = tensor.count_nonzero();
+    let per_term = tensor
+        .shape
+        .iter()
+        .try_fold(0usize, |n, &d| n.checked_add(d))?;
+    if rank > max_rank || rank.checked_mul(per_term)? > MAX_FACTOR_TRITS {
+        return None;
     }
 
-    CPDecomposition { rank, weights, factors }
+    let mut weights = Vec::with_capacity(rank);
+    let mut factors = Vec::with_capacity(rank);
+    for (flat, &value) in tensor.data.iter().enumerate() {
+        if value == Trit::Zero {
+            continue;
+        }
+        let mut remaining = flat;
+        let mut modes: Vec<Vec<Trit>> = tensor
+            .shape
+            .iter()
+            .rev()
+            .map(|&dim| {
+                let mut factor = vec![Trit::Zero; dim];
+                factor[remaining % dim] = Trit::Pos;
+                remaining /= dim;
+                factor
+            })
+            .collect();
+        modes.reverse();
+        weights.push(value);
+        factors.push(modes);
+    }
+
+    Some(CPDecomposition {
+        rank,
+        weights,
+        factors,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn random_tensor(s: &mut u64, shape: Vec<usize>) -> TernaryTensor {
+        let n = shape.iter().product();
+        let data = (0..n)
+            .map(|_| {
+                *s ^= *s << 13;
+                *s ^= *s >> 7;
+                *s ^= *s << 17;
+                Trit::from_i8((*s % 3) as i8 - 1).unwrap()
+            })
+            .collect();
+        TernaryTensor::from_vec(shape, data)
+    }
+
+    #[test]
+    fn test_cp_reconstructs_exactly() {
+        let mut s = 11;
+        for _ in 0..200 {
+            let t = random_tensor(&mut s, vec![2, 3, 2]);
+            let nnz = t.count_nonzero();
+            let cp = cp_decompose(&t, nnz).expect("one component per non-zero");
+            assert_eq!(cp.rank, nnz);
+            for i in 0..2 {
+                for j in 0..3 {
+                    for k in 0..2 {
+                        let sum: i32 = (0..cp.rank)
+                            .map(|r| {
+                                [(0, i), (1, j), (2, k)]
+                                    .iter()
+                                    .map(|&(m, x)| cp.factors[r][m][x].to_i8() as i32)
+                                    .product::<i32>()
+                                    * cp.weights[r].to_i8() as i32
+                            })
+                            .sum();
+                        assert_eq!(sum, t.get(&[i, j, k]).to_i8() as i32);
+                    }
+                }
+            }
+            if nnz > 0 {
+                assert!(cp_decompose(&t, nnz - 1).is_none());
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "Axis out of range")]
+    fn test_contract_rejects_unknown_axis() {
+        contract(&TernaryTensor::zeros(vec![2, 2]), &[2]);
+    }
+
+    #[test]
+    #[should_panic(expected = "Index out of bounds")]
+    fn test_sparse_set_rejects_out_of_bounds() {
+        SparseTernaryTensor::new(vec![2]).set(vec![2], Trit::Pos);
+    }
+
+    #[test]
+    #[should_panic(expected = "Shape is too large")]
+    fn test_overflowing_shape_is_refused() {
+        TernaryTensor::zeros(vec![usize::MAX, 2]);
+    }
 
     #[test]
     fn test_tensor_zeros() {
@@ -544,10 +646,8 @@ mod tests {
 
     #[test]
     fn test_contract() {
-        let t = TernaryTensor::from_vec(
-            vec![2, 2],
-            vec![Trit::Pos, Trit::Neg, Trit::Pos, Trit::Neg],
-        );
+        let t =
+            TernaryTensor::from_vec(vec![2, 2], vec![Trit::Pos, Trit::Neg, Trit::Pos, Trit::Neg]);
         let c = contract(&t, &[0]);
         // Sum along axis 0: [Pos+Pos, Neg+Neg] = [Pos, Neg] (clamped)
         assert_eq!(c.shape, vec![2]);
@@ -557,7 +657,10 @@ mod tests {
 
     #[test]
     fn test_sparse_from_dense() {
-        let dense = TernaryTensor::from_vec(vec![2, 2], vec![Trit::Pos, Trit::Zero, Trit::Zero, Trit::Neg]);
+        let dense = TernaryTensor::from_vec(
+            vec![2, 2],
+            vec![Trit::Pos, Trit::Zero, Trit::Zero, Trit::Neg],
+        );
         let sparse = SparseTernaryTensor::from_dense(&dense);
         assert_eq!(sparse.nnz(), 2);
         assert_eq!(sparse.get(&[0, 0]), Trit::Pos);
@@ -619,16 +722,6 @@ mod tests {
     fn test_tensor_count_nonzero() {
         let t = TernaryTensor::from_vec(vec![3], vec![Trit::Pos, Trit::Zero, Trit::Neg]);
         assert_eq!(t.count_nonzero(), 2);
-    }
-
-    #[test]
-    fn test_cp_decompose() {
-        let t = TernaryTensor::from_vec(vec![2, 2], vec![Trit::Pos, Trit::Zero, Trit::Zero, Trit::Pos]);
-        let cp = cp_decompose(&t, 2);
-        assert_eq!(cp.rank, 2);
-        assert_eq!(cp.weights.len(), 2);
-        assert_eq!(cp.factors.len(), 2);
-        assert_eq!(cp.factors[0].len(), 2); // 2 modes
     }
 
     #[test]
