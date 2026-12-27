@@ -1,7 +1,7 @@
 [package]
 repository = "https://github.com/SuperInstance/ternary-tensor"
 name = "ternary-tensor"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "MIT"
 exclude = ["AGENT.md", "AGENTS.md", "CLAUDE.md", "memory/", ".gcconfig", "target/"]

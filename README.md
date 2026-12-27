@@ -10,7 +10,7 @@ Or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-ternary-tensor = "0.2.0"
+ternary-tensor = "0.2.1"
 ```
 
 Docs: https://docs.rs/ternary-tensor · crates.io: https://crates.io/crates/ternary-tensor
@@ -138,6 +138,11 @@ The current release number is listed on crates.io (see crates.io).
 
 - **0.2.0** (see crates.io): `cp_decompose` now returns an exact decomposition or `None`; before, every component was the same and did not rebuild the tensor.
 - **0.1.0** (see crates.io): first release.
+
+## Related crates
+
+- [west-african-math](https://crates.io/crates/west-african-math) — West African mathematical traditions as computation: griot memory, Adinkra glyphs, palaver consensus, Ishango tally, Yoruba base-20, Mande measurement, Oware, Ethiopian multiplication
+- [flux-algebra](https://crates.io/crates/flux-algebra) — Algebraic structures for music theory: HarmonicRing, PLR group, Tropical semiring, TuningField
 
 ## License
 
