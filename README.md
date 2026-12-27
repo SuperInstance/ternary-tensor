@@ -1,5 +1,20 @@
 # ternary-tensor: Tensor operations for {-1, 0, +1} multi-dimensional arrays
 
+## Install
+
+```sh
+cargo add ternary-tensor
+```
+
+Or in `Cargo.toml`:
+
+```toml
+[dependencies]
+ternary-tensor = "0.2.0"
+```
+
+Docs: https://docs.rs/ternary-tensor · crates.io: https://crates.io/crates/ternary-tensor
+
 An N-dimensional tensor library for ternary values, with dense and sparse storage, matrix operations, broadcasting, contraction, and an exact (not rank-reducing) CP decomposition.
 
 **Addition here clamps.** `1 + 1` is `1` and `-1 + -1` is `-1`, so it is not associative. It is not the modulo-3 addition of `ternary-types`, where `1 + 1` is `-1`.
